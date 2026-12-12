@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Tea leaf image classification with a locally hosted TensorFlow model.">
+    <title>Tea Leaf Lens</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <script defer src="{{ url_for('static', filename='app.js') }}"></script>
+  </head>
+  <body>
+    <main class="shell">
+      <section class="hero" aria-labelledby="page-title">
+        <p class="eyebrow">Tea Leaf Detection</p>
+        <h1 id="page-title">A clear read on every leaf.</h1>
+        <p class="lede">Upload a tea-leaf photo to run the trained model locally and review its confidence by class.</p>
+        <p id="model-status" class="status" role="status">Checking model availability…</p>
+      </section>
+
+      <section class="workspace" aria-label="Tea leaf prediction workspace">
+        <form id="prediction-form" class="upload-card" novalidate>
+          <label id="drop-zone" class="drop-zone" for="image-input">
+            <span class="drop-icon" aria-hidden="true">⌁</span>
+            <strong>Choose a leaf image</strong>
+            <span>JPEG or PNG · up to 10 MB</span>
+            <input id="image-input" name="image" type="file" accept="image/jpeg,image/png" required>
+          </label>
+          <img id="preview" class="preview" alt="Selected tea leaf preview" hidden>
+          <p id="form-error" class="error" role="alert" hidden></p>
+          <button id="predict-button" type="submit">Analyze leaf <span aria-hidden="true">→</span></button>
+        </form>
+
+        <section id="results" class="results-card" aria-live="polite">
+          <p class="eyebrow">Model output</p>
+          <div id="empty-state" class="empty-state">
+            <span aria-hidden="true">◌</span>
+            <p>Your prediction will appear here.</p>
+          </div>
+          <div id="prediction-output" hidden>
+            <p class="result-label">Predicted class</p>
+            <h2 id="prediction-name">—</h2>
+            <p id="prediction-confidence" class="confidence">—</p>
+            <div id="probabilities" class="probabilities" aria-label="Class confidence scores"></div>
+          </div>
+        </section>
+      </section>
+
+      <p class="footnote">This tool supports research and screening workflows. It is not a substitute for agronomy advice or laboratory diagnosis.</p>
+    </main>
+  </body>
+</html>
