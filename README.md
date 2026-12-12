@@ -1,14 +1,63 @@
 # Tea Leaf Detection
 
-Deep-learning notebooks for tea-leaf image classification and yield-related analysis.
+Tea Leaf Detection combines the original TensorFlow training notebooks with a production-ready Flask frontend and inference API. Upload a JPEG or PNG to the web interface and the backend runs the exported Keras model at the same 128 × 128 resolution used during training.
+
+## Run the web application
+
+```bash
+python -m venv .venv
+# Windows PowerShell
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python app.py
+```
+
+Open `http://localhost:7860`.
+
+### Add a trained model
+
+The repository intentionally does not version trained models or datasets. Export one of the notebook models to `models/tea_leaf_disease_model.keras`, then generate the class order used during training:
+
+```bash
+python scripts/export_class_names.py "path/to/tea-leaf-dataset"
+```
+
+The dataset must have one directory per class. The script writes `models/class_names.json` in the alphabetical order used by `flow_from_directory`. Until both model files are present, the frontend starts normally and explains that inference is not configured; calls to `/api/predict` return a clear `503` response instead of crashing.
+
+To use different asset paths, set `TEA_LEAF_MODEL_PATH` and `TEA_LEAF_CLASS_NAMES_PATH` before starting the service.
+
+## Frontend and API flow
+
+1. `templates/index.html` and `static/` render the upload interface.
+2. The browser sends the selected image as `multipart/form-data` to `POST /api/predict`.
+3. `app.py` limits the request to 10 MB and 20 megapixels, verifies JPEG/PNG content with Pillow, and keeps the decoded image in memory only.
+4. `model_service.py` resizes it to 128 × 128, normalizes pixels to `[0, 1]`, and calls the Keras model.
+5. The API returns the predicted class, confidence, and a ranked class list for the frontend to display.
+
+`GET /api/health` reports whether the expected model assets are configured.
+
+## Testing
+
+```bash
+pip install -r requirements-dev.txt
+pytest -q
+node --check static/app.js
+```
+
+The tests use a fake predictor, so they verify the frontend/API contract without requiring TensorFlow, a trained model, or a dataset.
+
+## Container
+
+```bash
+docker build -t tea-leaf-detection .
+docker run --rm -p 7860:7860 -v "${PWD}/models:/app/models" tea-leaf-detection
+```
 
 ## Authentication and data access
 
-This repository has no deployed web service, user accounts, API keys, bearer tokens, or application-managed credentials. Each notebook is intended to run in Google Colab and begins by mounting Google Drive with `drive.mount("/content/drive")`.
+The web app has no user accounts, sessions, API keys, bearer tokens, or external API calls. Its inference endpoint is intentionally public; place it behind an identity-aware reverse proxy if your deployment must be private.
 
-When that cell is run, Colab opens the operator's Google sign-in and consent flow, then makes that operator's Drive available only inside the notebook runtime. The notebooks do not read, print, persist, or commit an OAuth access token or refresh token. Do not place Google credential files in the repository or notebook outputs.
-
-TensorFlow may download public pretrained model weights from Google-hosted storage during execution. That download is not authenticated with a repository credential.
+The original notebooks are intended for Google Colab and begin by mounting Drive with `drive.mount("/content/drive")`. Colab performs the operator's Google sign-in and consent flow. The notebooks do not read, print, persist, or commit OAuth access or refresh tokens. TensorFlow may download public pretrained weights on first use without a repository credential.
 
 ## Notebook flow
 
