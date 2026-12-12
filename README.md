@@ -1,3 +1,22 @@
+# Tea Leaf Detection
+
+Deep-learning notebooks for tea-leaf image classification and yield-related analysis.
+
+## Authentication and data access
+
+This repository has no deployed web service, user accounts, API keys, bearer tokens, or application-managed credentials. Each notebook is intended to run in Google Colab and begins by mounting Google Drive with `drive.mount("/content/drive")`.
+
+When that cell is run, Colab opens the operator's Google sign-in and consent flow, then makes that operator's Drive available only inside the notebook runtime. The notebooks do not read, print, persist, or commit an OAuth access token or refresh token. Do not place Google credential files in the repository or notebook outputs.
+
+TensorFlow may download public pretrained model weights from Google-hosted storage during execution. That download is not authenticated with a repository credential.
+
+## Notebook flow
+
+1. The operator signs in to Google Colab and authorizes Drive mounting when prompted.
+2. The notebook reads its training data from the mounted Drive path.
+3. TensorFlow trains or evaluates the selected model locally in the Colab runtime and writes outputs back to the mounted Drive when configured.
+
+---
 
 ---
 
