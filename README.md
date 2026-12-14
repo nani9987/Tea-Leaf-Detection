@@ -1,153 +1,76 @@
 # Tea Leaf Detection
 
-Tea Leaf Detection combines the original TensorFlow training notebooks with a production-ready Flask frontend and inference API. Upload a JPEG or PNG to the web interface and the backend runs the exported Keras model at the same 128 × 128 resolution used during training.
+A Flask web app classifies a JPEG or PNG using a locally supplied Keras classifier. The repository includes training code and the upload interface. It does not include training images, trained weights or verified disease accuracy.
 
-## Run the web application
+| Component | Contents |
+| --- | --- |
+| frontend/ | Jinja template, CSS and browser JavaScript |
+| backend/ | Flask routes, inference service, models/ and tests/ |
+| machine_learning/ | Three notebooks, shared training pipeline and legacy label exporter |
+| configuration/ | Dependency manifests, pytest settings and Dockerfile |
 
-```bash
-python -m venv .venv
-# Windows PowerShell
+Run all commands from the repository root. Use Python 3.11. The root ignore files apply to Git and the Docker build context.
+
+## Start locally on Windows
+
+```powershell
+py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python app.py
+python -m pip install -r configuration/requirements.txt
+python -m backend.app
 ```
 
-Open `http://localhost:7860`.
+Open http://localhost:7860. Set PORT to change the development port. The page opens without weights. Valid prediction requests return 503 until the model and its matching label list are installed. Restart after replacing either file because the service caches loaded models.
 
-### Add a trained model
+## Supply a trained classifier
 
-The repository intentionally does not version trained models or datasets. Export one of the notebook models to `models/tea_leaf_disease_model.keras`, then generate the class order used during training:
+Place tea_leaf_disease_model.keras and class_names.json together in backend/models/ or set TEA_LEAF_MODEL_PATH and TEA_LEAF_CLASS_NAMES_PATH to the two file paths. Only load trusted models. Input is a batch of 128 × 128 RGB images scaled to [0, 1]. Output must be one softmax score per label in training order. The labels file is a JSON array of unique nonempty strings. An incorrect order silently assigns scores to the wrong diseases.
 
-```bash
-python scripts/export_class_names.py "path/to/tea-leaf-dataset"
+For older flow_from_directory models only, use `python machine_learning/export_class_names.py "D:\\tea-data"` if the original alphabetical class directories are unchanged. Prefer the original training mapping. A model saved with a different Keras version may require re-export in the pinned environment.
+
+## Train and evaluate
+
+Use one subdirectory per class, at least two classes and five JPEG or PNG files per class. Remove duplicates and near-duplicates first. The seeded split holds out approximately 15% per class for validation and another 15% for testing. Images of the same plant can cross partitions. Use a plant-level split before drawing conclusions about unseen plants.
+
+```powershell
+python -m pip install -r configuration/requirements-training.txt
+python machine_learning/train.py MobileNetV2 "D:\tea-data"
 ```
 
-The dataset must have one directory per class. The script writes `models/class_names.json` in the alphabetical order used by `flow_from_directory`. Until both model files are present, the frontend starts normally and explains that inference is not configured; calls to `/api/predict` return a clear `503` response instead of crashing.
+Choose MobileNetV2, ResNet50 or VGG16. The first run downloads ImageNet weights. Alternatively open the corresponding notebook in an existing Jupyter environment using the same Python dependencies and set TEA_LEAF_DATASET. Each notebook runs the shared trainer and plots both phases and the held-out confusion matrix. Augmentation runs only during fitting. Backbone preprocessing is built into the model. A frozen stage precedes fine-tuning of the last tenth of the backbone. The best validation-loss checkpoint across both phases is reloaded for evaluation.
 
-To use different asset paths, set `TEA_LEAF_MODEL_PATH` and `TEA_LEAF_CLASS_NAMES_PATH` before starting the service.
+Each run replaces that architecture's previous export. Back up any existing deployment before copying the new pair. For MobileNetV2 on Windows run
 
-## Frontend and API flow
-
-1. `templates/index.html` and `static/` render the upload interface.
-2. The browser sends the selected image as `multipart/form-data` to `POST /api/predict`.
-3. `app.py` limits the request to 10 MB and 20 megapixels, verifies JPEG/PNG content with Pillow, and keeps the decoded image in memory only.
-4. `model_service.py` resizes it to 128 × 128, normalizes pixels to `[0, 1]`, and calls the Keras model.
-5. The API returns the predicted class, confidence, and a ranked class list for the frontend to display.
-
-`GET /api/health` reports whether the expected model assets are configured.
-
-## Testing
-
-```bash
-pip install -r requirements-dev.txt
-pytest -q
-node --check static/app.js
+```powershell
+Copy-Item machine_learning/artifacts/MobileNetV2/tea_leaf_disease_model.keras backend/models/
+Copy-Item machine_learning/artifacts/MobileNetV2/class_names.json backend/models/
 ```
 
-The tests use a fake predictor, so they verify the frontend/API contract without requiring TensorFlow, a trained model, or a dataset.
+Earlier notebook outputs measured augmented validation images. Report new test metrics only after running evaluation on the intended dataset.
 
-## Container
+## API and tests
 
-```bash
-docker build -t tea-leaf-detection .
-docker run --rm -p 7860:7860 -v "${PWD}/models:/app/models" tea-leaf-detection
+- GET / serves the upload form.
+- GET /api/health loads and checks the assets. Inspect the JSON status for ready, model_not_configured or model_error. The first call can take longer while TensorFlow starts.
+- POST /api/predict expects multipart field image, JPEG or PNG up to 10 MiB and 20 megapixels. Returns prediction, confidence in percent and ranked probabilities. Errors use JSON with HTTP 400, 413, 503 or 500.
+
+```powershell
+python -m pip install -r configuration/requirements-dev.txt
+python -m pytest -q -c configuration/pyproject.toml backend/tests
+node --check frontend/static/app.js
 ```
 
-## Authentication and data access
+Node is only needed for the JavaScript check. Tests use temporary assets including a small TensorFlow classifier.
 
-The web app has no user accounts, sessions, API keys, bearer tokens, or external API calls. Its inference endpoint is intentionally public; place it behind an identity-aware reverse proxy if your deployment must be private.
+## Linux container
 
-The original notebooks are intended for Google Colab and begin by mounting Drive with `drive.mount("/content/drive")`. Colab performs the operator's Google sign-in and consent flow. The notebooks do not read, print, persist, or commit OAuth access or refresh tokens. TensorFlow may download public pretrained weights on first use without a repository credential.
+```powershell
+docker build -f configuration/Dockerfile -t tea-leaf .
+docker run --rm -p 127.0.0.1:7860:7860 -v "${PWD}/backend/models:/app/backend/models:ro" tea-leaf
+```
 
-## Notebook flow
+The container uses Gunicorn. Model assets are mounted at runtime. There is no built-in authentication. Keep the service private unless access controls are provided separately.
 
-1. The operator signs in to Google Colab and authorizes Drive mounting when prompted.
-2. The notebook reads its training data from the mounted Drive path.
-3. TensorFlow trains or evaluates the selected model locally in the Colab runtime and writes outputs back to the mounted Drive when configured.
+## License
 
----
-
----
-
-## 📈 Results
-
-| Metric | Training | Validation |
-|---------|-----------|-------------|
-| **Accuracy** | ~70% | ~65% |
-| **Loss Trend** | Decreasing | Stable and slightly lower than training loss |
-
-**Observation:**  
-The model shows **steady convergence** with balanced training and validation performance, indicating **no major overfitting** and strong generalization.
-
-
----
-
-## 🧪 How It Works
-
-1. **Dataset Preparation:**  
-   - Images are preprocessed (resize, normalize, augment).  
-   - Divided into training and validation sets.
-
-2. **Model Training:**  
-   - Fine-tuning ResNet50 on the tea leaf dataset.  
-   - Early stopping and learning rate reduction to optimize training.
-
-3. **Evaluation:**  
-   - Accuracy and loss metrics plotted per epoch.  
-   - Confusion matrix (optional) for class-wise performance.
-
-4. **Extension (Optional):**  
-   - Integrate yield estimation using regression on features like leaf area, color, and disease severity.  
-
----
-
-## 🧰 Technologies Used
-
-- **Python 3.x**  
-- **TensorFlow / Keras**  
-- **NumPy, Pandas, Matplotlib, Seaborn**  
-- **OpenCV** for image preprocessing  
-- **Google Colab / Jupyter Notebook**
-
----
-
-## 📊 Future Enhancements
-
-- Add **YOLO or Faster R-CNN** for real-time detection.  
-- Integrate **IoT sensor data** for yield prediction.  
-- Deploy as a **web dashboard** for farmers (Streamlit / Flask).  
-
----
-
-## 🌾 Real-World Impact
-
-This model supports **precision agriculture** by providing:
-- Early disease detection → timely treatment.  
-- Yield monitoring → better resource management.  
-- Quality control → improved market value.  
-
----
-
-## 👩‍💻 Author
-
-**Y. Gnaneshwar**  
-AI & Deep Learning Enthusiast
-📧 *dygnaneshwar@gmail.com*  
-
----
-
-## 📜 License
-
-This project is released under the **MIT License** — free to use and modify with attribution.
-
----
-
-## ⭐ Acknowledgements
-
-- **ResNet50** model by *Kaiming He et al., 2015*.  
-- Dataset references from open agricultural image repositories.  
-- TensorFlow & Keras for model training framework.
-
----
-
-> “Empowering agriculture with intelligence — one leaf at a time.” 🌱
+MIT. See [LICENSE](LICENSE).

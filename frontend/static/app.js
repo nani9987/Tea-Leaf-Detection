@@ -22,10 +22,12 @@ function clearError() {
 
 function setBusy(isBusy) {
   button.disabled = isBusy;
+  input.disabled = isBusy;
   button.textContent = isBusy ? "Analyzing…" : "Analyze leaf →";
 }
 
 function showPreview(file) {
+  if (preview.src) URL.revokeObjectURL(preview.src);
   if (!file) {
     preview.hidden = true;
     preview.removeAttribute("src");
@@ -73,7 +75,16 @@ async function loadHealth() {
 
 input.addEventListener("change", () => {
   clearError();
-  showPreview(input.files[0]);
+  predictionOutput.hidden = true;
+  emptyState.hidden = false;
+  const file = input.files[0];
+  if (file && (file.size > 10 * 1024 * 1024 || !/^image\/(jpeg|png)$/.test(file.type))) {
+    input.value = "";
+    showPreview(null);
+    showError("Select a JPEG or PNG up to 10 MiB.");
+    return;
+  }
+  showPreview(file);
 });
 
 form.addEventListener("submit", async (event) => {
@@ -90,12 +101,16 @@ form.addEventListener("submit", async (event) => {
     return;
   }
 
+  const body = new FormData(form);
   setBusy(true);
   try {
     const response = await fetch("/api/predict", {
       method: "POST",
-      body: new FormData(form),
+      body,
     });
+    if (!response.headers.get("content-type")?.includes("application/json")) {
+      throw new Error("The server returned an unexpected response.");
+    }
     const result = await response.json();
     if (!response.ok) {
       throw new Error(result.error || "Prediction could not be completed.");

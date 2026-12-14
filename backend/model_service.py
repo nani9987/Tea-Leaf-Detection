@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+from threading import Lock
 from pathlib import Path
 
 import numpy as np
@@ -14,11 +16,12 @@ class ModelUnavailable(RuntimeError):
 
 
 class TeaLeafPredictor:
-    """Serve a MobileNetV2/ResNet50-style model trained at 128×128 pixels."""
+    """Serve a softmax model trained at 128×128 pixels."""
 
     def __init__(self, model_path: Path, class_names_path: Path):
         self.model_path = Path(model_path)
         self.class_names_path = Path(class_names_path)
+        self._lock = Lock()
         self._model = None
         self._class_names: list[str] | None = None
 
@@ -34,28 +37,42 @@ class TeaLeafPredictor:
                 "message": "Add the trained model and class_names.json before running inference.",
                 "missing": missing,
             }
-        return {"status": "ready", "message": "Model files are configured."}
+        try:
+            self._load()
+        except ModelUnavailable as error:
+            return {"status": "model_error", "message": str(error)}
+        return {"status": "ready", "message": "Model loaded and ready."}
 
     def _load(self) -> None:
+        with self._lock:
+            self._load_once()
+
+    def _load_once(self) -> None:
         if self._model is not None and self._class_names is not None:
             return
         if not self.model_path.is_file() or not self.class_names_path.is_file():
             raise ModelUnavailable(
-                "Model is not configured. Add models/tea_leaf_disease_model.keras and models/class_names.json."
+                "Model is not configured. Add the trained model and class_names.json."
             )
 
         try:
             with self.class_names_path.open(encoding="utf-8") as labels_file:
                 class_names = json.load(labels_file)
-            if not isinstance(class_names, list) or not all(isinstance(label, str) and label for label in class_names):
+            if not isinstance(class_names, list) or not class_names or not all(
+                isinstance(label, str) and label.strip() for label in class_names
+            ) or len(set(class_names)) != len(class_names):
                 raise ValueError("class_names.json must contain a non-empty list of labels.")
 
             import tensorflow as tf
 
-            self._model = tf.keras.models.load_model(self.model_path, compile=False)
+            model = tf.keras.models.load_model(self.model_path, compile=False)
+            if model.input_shape != (None, 128, 128, 3) or model.output_shape != (None, len(class_names)):
+                raise ValueError("Unexpected model input or output shape")
+            self._model = model
             self._class_names = class_names
-        except (OSError, ValueError, json.JSONDecodeError, ImportError) as error:
-            raise ModelUnavailable(f"Could not load the configured model: {error}") from error
+        except Exception as error:
+            logging.getLogger(__name__).exception("Model loading failed")
+            raise ModelUnavailable("Cannot load model. Check model format and labels.") from error
 
     def predict(self, image: Image.Image) -> dict:
         self._load()
@@ -70,7 +87,7 @@ class TeaLeafPredictor:
 
         probabilities = values[0]
         total = float(probabilities.sum())
-        if not np.isfinite(total) or total <= 0:
+        if not np.isfinite(total) or total <= 0 or np.any(probabilities < 0):
             raise ModelUnavailable("Model returned invalid prediction values.")
         probabilities = probabilities / total
 

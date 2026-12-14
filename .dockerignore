@@ -3,5 +3,9 @@ __pycache__/
 .pytest_cache/
 .venv/
 *.ipynb
-models/*.keras
-models/class_names.json
+backend/models/*.keras
+backend/models/class_names.json
+
+machine_learning/
+backend/tests/
+**/__pycache__/

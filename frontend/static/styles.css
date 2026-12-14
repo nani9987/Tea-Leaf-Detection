@@ -58,3 +58,8 @@ button:disabled { cursor: wait; opacity: .7; }
   .upload-card, .results-card { min-height: 320px; padding: 22px; }
   .probability-row { grid-template-columns: 90px 1fr auto; }
 }
+
+[hidden] { display: none !important; }
+.drop-zone:focus-within { outline: 3px solid #50834e; }
+.probability-row span { overflow-wrap: anywhere; }
+.status[data-state="model_error"] { color: #895a14; background: #f8e9cb; }

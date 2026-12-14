@@ -10,7 +10,7 @@ from flask import Flask, jsonify, render_template, request
 from PIL import Image, UnidentifiedImageError
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from model_service import ModelUnavailable, TeaLeafPredictor
+from .model_service import ModelUnavailable, TeaLeafPredictor
 
 BASE_DIR = Path(__file__).resolve().parent
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -31,7 +31,7 @@ def read_uploaded_image(upload) -> Image.Image:
     if not payload:
         raise InvalidImage("The uploaded file is empty.")
     if len(payload) > MAX_UPLOAD_BYTES:
-        raise InvalidImage("Image must be 10 MB or smaller.")
+        raise InvalidImage("Image must be 10 MiB or smaller.")
 
     try:
         with Image.open(BytesIO(payload)) as source:
@@ -49,9 +49,11 @@ def read_uploaded_image(upload) -> Image.Image:
 
 def create_app(test_config: dict | None = None) -> Flask:
     """Create the application so tests can provide a lightweight predictor."""
-    app = Flask(__name__)
+    frontend = BASE_DIR.parent / "frontend"
+    app = Flask(__name__, template_folder=str(frontend / "templates"),
+                static_folder=str(frontend / "static"))
     app.config.from_mapping(
-        MAX_CONTENT_LENGTH=MAX_UPLOAD_BYTES,
+        MAX_CONTENT_LENGTH=MAX_UPLOAD_BYTES + 1024 * 1024,
         MODEL_PATH=Path(os.environ.get("TEA_LEAF_MODEL_PATH", BASE_DIR / "models" / "tea_leaf_disease_model.keras")),
         CLASS_NAMES_PATH=Path(os.environ.get("TEA_LEAF_CLASS_NAMES_PATH", BASE_DIR / "models" / "class_names.json")),
     )
@@ -81,9 +83,15 @@ def create_app(test_config: dict | None = None) -> Flask:
         except ModelUnavailable as error:
             return jsonify({"error": str(error)}), 503
 
+        except RequestEntityTooLarge:
+            raise
+        except Exception:
+            app.logger.exception("Prediction failed")
+            return jsonify(error="Prediction failed. Check server logs."), 500
+
     @app.errorhandler(RequestEntityTooLarge)
     def handle_oversized_upload(error):
-        return jsonify({"error": "Image must be 10 MB or smaller."}), 413
+        return jsonify({"error": "Image must be 10 MiB or smaller."}), 413
 
     return app
 
@@ -92,4 +100,4 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "7860")), debug=False)
+    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "7860")), debug=False)
